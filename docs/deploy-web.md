@@ -104,6 +104,8 @@ The data volume holds, and is the only thing that needs backing up:
 | `recordings/<id>/` | One session recording (directory 0700, files 0600): `<id>.mp4` (made by the host) or `recording.webm` / `recording.mp4` (one an older version's browser uploaded), `meta.json` (with the title, if it was renamed and `mediaRemovedAt` once the file is gone), `transcript.json`, `transcript.txt`, `capture/` while the host records and re-encodes it (**raw video, about 10 MB a minute until it is re-encoded: keep it on the data volume**), and `work/` while a transcription runs. The file is deleted `PIKVM_RECORDINGS_RETENTION_DAYS` (30) days after the recording ended; the transcript stays until `PIKVM_RECORDINGS_TRANSCRIPT_RETENTION_DAYS`; see "Session recordings". |
 | `PIKVM_RECORDINGS_ARCHIVE_DIR/<id>/` | The archive copy of a recording's file, when the archive folder is set: the same file name, written as `<file>.part`, checked by size and SHA-256 and then renamed into place. The host never deletes anything here. A file already there under the same name is left alone unless it is byte-identical to the copy. |
 | `recordings/index.db` | The search index over the transcripts and titles: a copy, rebuilt at start if missing or stale (see "Search"). Safe to delete; it is not worth backing up. |
+| `youtube.json` | YouTube uploads (Settings, YouTube uploads): the OAuth client ID and type, the connected channel, whether new recordings are uploaded and with what visibility. No secret. |
+| `youtube-credentials.json` | The OAuth client secret and the connected account's refresh token (mode 0600, written atomically). Never sent to a browser. Deleting it disconnects the account. |
 
 Model providers are set in the app: Settings, then Providers, then add a base URL and key. Sign-in with a provider
 account (the old Claude and Codex CLI flows) is not part of this image.
@@ -656,10 +658,31 @@ transcription runs. The 2 GiB raw-backlog limit is what keeps a host that is too
 
 ### Privacy
 
-Recordings can hold passwords typed on the target and private talk, so they are kept 30 days by default, never leave the host,
-and are served only to a signed-in session. The transcriber has no network code: the E2E ran the image with `--network none`
-(its only interface `lo`) and transcribed a recording in it. `ORT_DISABLE_TELEMETRY=1` is set for the worker as for the OCR.
-The data volume holds the recordings: back it up (or not) accordingly.
+Recordings can hold passwords typed on the target and private talk, so they are kept 30 days by default, never leave the host unless
+YouTube uploads are switched on (see below), and are served only to a signed-in session. The transcriber has no network code: the E2E
+ran the image with `--network none` (its only interface `lo`) and transcribed a recording in it. `ORT_DISABLE_TELEMETRY=1` is set for
+the worker as for the OCR. The data volume holds the recordings: back it up (or not) accordingly.
+
+### Uploading to YouTube
+
+Settings, YouTube uploads connects one Google account and the host uploads recordings to its YouTube channel
+(`src/server/recordings/youtube/`; failure modes K128 to K139 in `apps/web/src/kvm/FAILURE_MODES.md`). There is no shared client:
+
+1. In Google Cloud, make a project, enable the YouTube Data API v3 and set up the OAuth consent screen. While the screen is in
+   Testing, add the account as a test user; Google then ends the connection after 7 days, so publish it ("In production") to keep
+   uploads going. An unverified project still works for its owner, but YouTube keeps every upload from it private.
+2. Create an OAuth client ID. "Web application": register the redirect URI Settings shows (`<PIKVM_PUBLIC_URL>/app/api/v1/youtube/callback`).
+   "Desktop app": nothing to register; on a host the browser does not reach on loopback, Google sends the browser to
+   `http://localhost/` after consent, and you paste that page's address into Settings.
+3. In Settings, load the client's JSON file (or type the ID and secret), Save, then Connect Google account.
+
+Uploads are private by default. New recordings are uploaded when "Upload new recordings automatically" is on; earlier ones only after
+"Upload earlier recordings". One upload runs at a time with Google's resumable protocol; an interrupted one resumes from the byte Google
+holds, also across a restart. Each `videos.insert` costs YouTube API quota (the default project quota allows a handful of uploads a
+day); a quota refusal waits at least an hour and is retried. The host never deletes a video on YouTube.
+
+Proof: `tests/youtube-upload.test.ts` runs the routes, a real recording store and a fake Google (token endpoint with PKCE, channel
+lookup, resumable upload that is cut off half way) on loopback sockets.
 
 ### What it costs in the image
 
