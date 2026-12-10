@@ -1,6 +1,7 @@
 /** Small pieces the list, the search results and the watch page share. */
 
 import type { RecordingView } from "@pikvm/contracts/recordings";
+import { youtubeVideoUrl } from "@pikvm/contracts/youtube";
 import { Clock, FilmStrip, Warning } from "@pikvm/icons";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { endedEarly, expiryOf, formatDuration, holesText, sourceText, statusOf } from "./format";
@@ -54,6 +55,29 @@ export function Provenance({ recording }: { readonly recording: RecordingView })
             ) : null}
         </span>
     );
+}
+
+/** Where the recording stands on YouTube: a link once it is there, a muted line while it waits or after it failed. Nothing when uploads never touched it. */
+export function YoutubeNote({ recording }: { readonly recording: RecordingView }) {
+    const upload = recording.youtube;
+    if (!upload) return null;
+    if (upload.state === "uploaded" && upload.videoId) {
+        return (
+            <a className="rl-muted rl-yt-link" href={youtubeVideoUrl(upload.videoId)} target="_blank" rel="noreferrer" data-testid="youtube-link">
+                On YouTube
+            </a>
+        );
+    }
+    if (upload.state === "failed") {
+        return (
+            <span className="rl-muted" data-testid="youtube-note">
+                YouTube upload failed{upload.error ? `: ${upload.error}` : "."}
+            </span>
+        );
+    }
+    if (upload.state === "pending") return <span className="rl-muted" data-testid="youtube-note">Waiting to upload to YouTube</span>;
+    if (upload.state === "uploading") return <span className="rl-muted" data-testid="youtube-note">Uploading to YouTube</span>;
+    return null;
 }
 
 export function Expiry({ recording }: { readonly recording: RecordingView }) {

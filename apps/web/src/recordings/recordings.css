@@ -1270,3 +1270,8 @@ mark {
         grid-column: 2;
     }
 }
+
+.rl-yt-link {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}

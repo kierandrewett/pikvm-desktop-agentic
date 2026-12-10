@@ -18,7 +18,7 @@ import { findIn } from "./find";
 import { displayTitle, formatBytes, formatDuration, formatStarted, sizeText } from "./format";
 import { RenameField } from "./library-view";
 import { MenuButton, type MenuItem } from "./menu";
-import { Expiry, Highlighted, Provenance, StatusPill } from "./parts";
+import { Expiry, Highlighted, Provenance, StatusPill, YoutubeNote } from "./parts";
 import { SearchBox, type SearchBoxHandle } from "./search-box";
 import { downloadTranscript, copyTranscript } from "./transcript-actions";
 import { TRANSCRIPT_FORMATS } from "./transcript-export";
@@ -378,6 +378,7 @@ export function WatchView({ id, library, q, t, active, onQuery, onLeave, onNotic
                     </p>
                     <p className="rw-meta">
                         <Provenance recording={recording} />
+                        <YoutubeNote recording={recording} />
                     </p>
                 </div>
                 <div className="rw-actions">

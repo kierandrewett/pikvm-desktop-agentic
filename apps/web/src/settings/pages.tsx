@@ -5,6 +5,7 @@ import {
     type Icon,
     Bell,
     Brain,
+    CloudArrowUp,
     Cursor,
     Eye,
     Info,
@@ -25,6 +26,7 @@ import { ConnectionPage } from "./pages/connection";
 import { DisplayPage } from "./pages/display";
 import { KeyboardPage } from "./pages/keyboard";
 import { NotificationsPage } from "./pages/notifications";
+import { YoutubePage } from "./pages/youtube";
 import { MacrosPage } from "./pages/macros";
 import { audioDevicesSupported } from "./pages/audio-devices";
 import { AgentPage, ModelsPage, ProvidersPage } from "./chat-pages";
@@ -40,6 +42,7 @@ export type PageId =
     | "mcp"
     | "display"
     | "audio"
+    | "youtube"
     | "account"
     | "about";
 
@@ -92,6 +95,7 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
                 component: AudioPage,
                 available: audioDevicesSupported,
             },
+            { id: "youtube", title: "YouTube uploads", icon: CloudArrowUp, component: YoutubePage },
             // The Account page is added by the list itself when the host signs users in; see SettingsList.
             { id: "about", title: "About", icon: Info, component: AboutPage },
         ],
