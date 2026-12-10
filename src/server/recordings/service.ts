@@ -28,6 +28,8 @@ import { parseDiarizer, type Diarizer } from "./nemotron-diarizer";
 import { buildMatch, indexedSegments, RecordingIndex } from "./search-index";
 import { RecordingRefusal, RecordingStore } from "./store";
 import { createTranscriber, type TranscribeResult, type Transcriber } from "./transcriber";
+import type { YoutubeAccountService } from "./youtube/account";
+import { createYoutubeUploads, type YoutubeUploads } from "./youtube/uploads";
 
 /**
  * Session recordings: the store (store.ts), the host's recorder (host-recorder.ts) and the transcriber (transcriber.ts) behind one
@@ -54,6 +56,8 @@ export interface RecordingServiceOptions {
     nemotronDir?: string;
     /** Where the archive copies go and whether they cover the recordings the host already holds. Default: from the environment. */
     archive?: ArchiveSettings;
+    /** The connected YouTube account (youtube/account.ts): finished recordings are uploaded to it. Absent: no uploads. */
+    youtube?: YoutubeAccountService;
     log?: (line: string) => void;
 }
 
@@ -89,6 +93,8 @@ export interface RecordingService {
     transcribe(id: string): Promise<RecordingView>;
     remove(id: string): Promise<void>;
     sweep(): Promise<void>;
+    /** The YouTube uploads, when the host has an account service. */
+    readonly youtube: YoutubeUploads | null;
 }
 
 const STATUSES: readonly RecordingStatus[] = ["recording", "finishing", "ready", "transcribing", "done", "failed"];
@@ -122,6 +128,7 @@ export function createRecordingService(options: RecordingServiceOptions): Record
     const limits = options.limits ?? limitsFromEnv();
     const store = new RecordingStore({ dataDir: options.dataDir, limits, log });
     const archive = createArchive({ ...(options.archive ?? archiveFromEnv()), store, log });
+    const youtube = options.youtube ? createYoutubeUploads({ store, account: options.youtube, log }) : null;
 
     // Opened at start, once the recordings directory exists. Until then (and for a host that cannot open one) it is unavailable.
     let index: RecordingIndex | null = null;
@@ -223,6 +230,7 @@ export function createRecordingService(options: RecordingServiceOptions): Record
     async function closeUpload(id: string): Promise<void> {
         await store.update(id, { status: "ready", endedAt: Date.now() });
         archive.consider(id);
+        youtube?.consider(id);
         if ((await store.measureFile(id)) === 0) {
             await store.update(id, { status: "failed", error: "The recording is empty: the host received no data." });
             return;
@@ -240,6 +248,7 @@ export function createRecordingService(options: RecordingServiceOptions): Record
     /** A host recording's file exists: transcribe it when the start asked for that and this host can. */
     async function onReady(id: string): Promise<void> {
         archive.consider(id);
+        youtube?.consider(id);
         if (!store.has(id) || !store.wantsTranscript(id) || store.bytesOf(id) === 0) return;
         if (!(await transcriber.status()).available) return;
         await store.update(id, { status: "transcribing" });
@@ -318,6 +327,7 @@ export function createRecordingService(options: RecordingServiceOptions): Record
         sweeper.unref();
         archive.start();
         void archive.pump();
+        youtube?.start();
         log(`[recordings] ${store.views().length} recording(s), ${(store.totalBytes() / 1048576).toFixed(1)} MB; transcription ${status.available ? "available" : `unavailable: ${status.reason}`}`);
     }
 
@@ -338,6 +348,7 @@ export function createRecordingService(options: RecordingServiceOptions): Record
             stopping = true;
             clearInterval(sweeper);
             await archive.stop();
+            await youtube?.stop();
             // A recording in progress is closed cleanly first; its re-encode is finished at the next start.
             await recorder.shutdown();
             // Closed first and at once: a host that is stopping may exit before the transcriber has finished stopping, and an open
@@ -459,10 +470,13 @@ export function createRecordingService(options: RecordingServiceOptions): Record
             await recorder.release(id);
             await transcriber.cancel(id);
             archive.cancel(id);
+            youtube?.cancel(id);
             await store.remove(id);
             indexing(id, (db) => db.remove(id));
         },
 
         sweep,
+
+        youtube,
     };
 }

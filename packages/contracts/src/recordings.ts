@@ -1,3 +1,5 @@
+import type { RecordingYoutube } from "./youtube";
+
 /**
  * Session recordings' wire types, shared by the server (src/server/recordings) and the web client (apps/web/src/kvm/recorder).
  * Plain TypeScript: the routes are `/app/api/v1/recordings/*`, answered by hand-written handlers.
@@ -197,6 +199,8 @@ export interface RecordingView {
     mediaRemoved: boolean;
     /** The copy in the archive folder, or null when no archive covers this recording. */
     archive: RecordingArchive | null;
+    /** The upload to YouTube, or null when uploads did not cover this recording (packages/contracts/src/youtube.ts). */
+    youtube: RecordingYoutube | null;
     /** Set when status is "failed": the reason, in a sentence. Also set when the host closed the capture because of an error but kept what it had (`reason: "error"`). */
     error: string | null;
     /** 0..1 while status is "finishing" (the re-encode) or "transcribing", null when that is not known or the status is another. */

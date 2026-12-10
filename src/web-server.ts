@@ -188,6 +188,8 @@ function main(): void {
             images,
             ...(migrationsDir ? { migrationsDir } : {}),
             ...(webAuth ? { webAuth } : {}),
+            // Already checked by webAuthFromEnv: an origin with no path. Google sends the browser back to it after a YouTube connect.
+            ...(env("PIKVM_PUBLIC_URL") ? { publicOrigin: new URL(env("PIKVM_PUBLIC_URL")).origin } : {}),
         },
         port,
         host,

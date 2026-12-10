@@ -11,6 +11,7 @@ import type {
     RecordingView,
     Transcript,
 } from "@pikvm/contracts/recordings";
+import type { RecordingYoutube } from "@pikvm/contracts/youtube";
 import type { RecordingLimits } from "./limits";
 
 /**
@@ -94,6 +95,50 @@ function archiveView(meta: ArchiveMeta | null): RecordingArchive | null {
     return { state: meta.state, copiedAt: meta.copiedAt === null ? null : new Date(meta.copiedAt).toISOString(), error: meta.error };
 }
 
+/**
+ * A recording's upload to YouTube (youtube/uploads.ts). "pending" until it is sent, "uploading" while a resumable session is open
+ * (`sessionUrl`, kept so a restart resumes it), "uploaded" with the video's id, "failed" while it waits for its next try (`nextAt`),
+ * or for good when `nextAt` is null.
+ */
+export interface YoutubeMeta {
+    state: "pending" | "uploading" | "uploaded" | "failed";
+    /** Google's resumable upload session for this file, or null before one is opened and after it ends. */
+    sessionUrl: string | null;
+    videoId: string | null;
+    /** Milliseconds since the epoch: when the upload finished. */
+    uploadedAt: number | null;
+    attempts: number;
+    /** Milliseconds since the epoch: when the next try is due after a failure; null when it is not retried by itself. */
+    nextAt: number | null;
+    error: string | null;
+}
+
+const YOUTUBE_STATES: readonly unknown[] = ["pending", "uploading", "uploaded", "failed"];
+
+/** The upload record read back from meta.json, or null when there is none or it is not one. */
+function readYoutube(raw: unknown): YoutubeMeta | null {
+    if (typeof raw !== "object" || raw === null) return null;
+    const y = raw as Record<string, unknown>;
+    if (!YOUTUBE_STATES.includes(y["state"])) return null;
+    const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+    const str = (v: unknown): string | null => (typeof v === "string" ? v : null);
+    return {
+        state: y["state"] as YoutubeMeta["state"],
+        sessionUrl: str(y["sessionUrl"]),
+        videoId: str(y["videoId"]),
+        uploadedAt: num(y["uploadedAt"]),
+        attempts: num(y["attempts"]) ?? 0,
+        nextAt: num(y["nextAt"]),
+        error: str(y["error"]),
+    };
+}
+
+/** The upload as the views show it: never the session address, which lets anyone holding it write to the upload. */
+function youtubeView(meta: YoutubeMeta | null): RecordingYoutube | null {
+    if (meta === null) return null;
+    return { state: meta.state, videoId: meta.videoId, uploadedAt: meta.uploadedAt === null ? null : new Date(meta.uploadedAt).toISOString(), error: meta.error };
+}
+
 interface Meta {
     id: string;
     status: RecordingStatus;
@@ -120,6 +165,8 @@ interface Meta {
     mediaRemovedAt: number | null;
     /** The archive copy, or null when no archive covers this recording. */
     archive: ArchiveMeta | null;
+    /** The upload to YouTube, or null when uploads did not cover this recording. */
+    youtube: YoutubeMeta | null;
 }
 
 interface Entry {
@@ -161,7 +208,7 @@ export interface Loaded {
 }
 
 /** What `update` may change. */
-export type MetaPatch = Partial<Pick<Meta, "status" | "error" | "speakers" | "durationMs" | "title" | "reason" | "holes" | "hasMic" | "endedAt" | "target" | "archive" | "mediaRemovedAt">>;
+export type MetaPatch = Partial<Pick<Meta, "status" | "error" | "speakers" | "durationMs" | "title" | "reason" | "holes" | "hasMic" | "endedAt" | "target" | "archive" | "youtube" | "mediaRemovedAt">>;
 
 const STATUSES: readonly unknown[] = ["recording", "finishing", "ready", "transcribing", "done", "failed"];
 const MIMES: readonly unknown[] = ["video/webm", "video/mp4"];
@@ -269,6 +316,7 @@ export class RecordingStore {
                 transcribe: m["transcribe"] === true,
                 mediaRemovedAt: num(m["mediaRemovedAt"]),
                 archive: readArchive(m["archive"]),
+                youtube: readYoutube(m["youtube"]),
             };
         } catch {
             return null;
@@ -372,6 +420,7 @@ export class RecordingStore {
             mediaExpiresAt: this.mediaExpiresAt(meta),
             mediaRemoved: meta.mediaRemovedAt !== null,
             archive: archiveView(meta.archive),
+            youtube: youtubeView(meta.youtube),
             error: meta.error,
             progress: measured ? (entry.progress ?? (meta.status === "transcribing" ? 0 : null)) : null,
             speakers: meta.status === "done" ? meta.speakers : null,
@@ -425,6 +474,10 @@ export class RecordingStore {
         return this.entry(id).meta.archive;
     }
 
+    youtubeOf(id: string): YoutubeMeta | null {
+        return this.entry(id).meta.youtube;
+    }
+
     mediaRemoved(id: string): boolean {
         return this.entry(id).meta.mediaRemovedAt !== null;
     }
@@ -473,6 +526,7 @@ export class RecordingStore {
             transcribe: input.transcribe,
             mediaRemovedAt: null,
             archive: null,
+            youtube: null,
         };
         await mkdir(join(this.root, id), { recursive: true, mode: 0o700 });
         await this.writeMeta(meta);

@@ -66,6 +66,13 @@ export function stubTargets(webAuth?: WebAuth): RouteTargets {
                 res.end(`recordings ${req.method} ${path}`);
             },
         },
+        youtube: {
+            handles: (path: string) => path.startsWith("/app/api/v1/youtube"),
+            handle(req: IncomingMessage, res: ServerResponse, path: string): void {
+                res.writeHead(200, { "content-type": "text/plain", "x-target": "youtube" });
+                res.end(`youtube ${req.method} ${path}`);
+            },
+        },
         adaptive: {
             handles: (path: string) => path.startsWith("/app/api/v1/adaptive/"),
             handle(req: IncomingMessage, res: ServerResponse, path: string): void {

@@ -18,6 +18,7 @@
  *   /app/api/v1/watch/*        the screen watch: its settings, push subscriptions, test and check log
  *   /app/api/v1/recordings*    session recordings: the writes carry `x-pikvm-recording: 1` and a JSON body; `/live` is also a stream of events
  *   /app/api/v1/recordings/<id>/mic (upgrade)   the microphone socket of a recording in progress: the gate, then a same-origin check
+ *   /app/api/v1/youtube*       uploads to YouTube: the account, its settings, the connect callback; JSON body on every write
  *   /app/api/v1/cursor         where the target's pointer is, for every client (SSE)
  *   /app/api/v1/adaptive/*     the per-device picture for a poor link: re-encoded MJPEG that is never queued, and its status (GET only)
  *   /app/api/v1/*              our HttpApi
@@ -78,6 +79,11 @@ export interface RouteTargets {
     agent: AgentRoutes;
     /** The screen watch's settings and notification routes. */
     watch: {
+        handles(path: string): boolean;
+        handle(req: IncomingMessage, res: ServerResponse, path: string): void | Promise<void>;
+    };
+    /** Uploads of finished recordings to YouTube, and the Settings page's account and connect (src/server/recordings/youtube). */
+    youtube: {
         handles(path: string): boolean;
         handle(req: IncomingMessage, res: ServerResponse, path: string): void | Promise<void>;
     };
@@ -327,6 +333,20 @@ export function createRoutes(t: RouteTargets): Route[] {
                 // `/live` may be an event stream: ended when the server in use changes, like the other streams served here.
                 if (path === RECORDING_LIVE_PATH) t.live.track(res);
                 return t.recordings.handle(req, res, path);
+            },
+        },
+
+        {
+            // Settings -> YouTube uploads. Same rule as the rest of our API: a JSON body on every write forces a preflight this
+            // server never answers. The connect callback is a GET, behind the sign-in like everything else here.
+            name: "youtube uploads",
+            match: ({ path }) => t.youtube.handles(path),
+            run: ({ req, res, path, method }) => {
+                const mutating = method !== "GET" && method !== "HEAD";
+                if (mutating && !String(req.headers["content-type"] ?? "").startsWith("application/json")) {
+                    return json(res, 415, { error: "Expected application/json" });
+                }
+                return t.youtube.handle(req, res, path);
             },
         },
 

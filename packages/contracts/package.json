@@ -10,7 +10,8 @@
     "./api": "./src/api.ts",
     "./desktop": "./src/desktop.ts",
     "./watch": "./src/watch.ts",
-    "./recordings": "./src/recordings.ts"
+    "./recordings": "./src/recordings.ts",
+    "./youtube": "./src/youtube.ts"
   },
   "dependencies": {
     "@effect/platform": "^0.97.2",

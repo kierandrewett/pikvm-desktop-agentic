@@ -43,6 +43,8 @@ import { createWatchRoutes } from "./watch/routes";
 import { createWatchService } from "./watch/service";
 import { createRecordingRoutes } from "./recordings/routes";
 import { createRecordingService } from "./recordings/service";
+import { createYoutubeAccount } from "./recordings/youtube/account";
+import { createYoutubeRoutes } from "./recordings/youtube/routes";
 import { createPiKvmProxy } from "./proxy/kvmd";
 import { createAdaptive } from "./adaptive/service";
 import { limitsFromEnv as adaptiveLimitsFromEnv } from "./adaptive/limits";
@@ -67,6 +69,8 @@ export interface ServerDeps {
     webAuth?: WebAuth;
     /** Lets Settings manage the PiKVMs. Only the desktop app passes it. */
     pikvms?: PikvmEditor;
+    /** PIKVM_PUBLIC_URL's origin on the web host: where Google sends the browser back after connecting a YouTube account. */
+    publicOrigin?: string;
 }
 
 /** The app's version, from the package.json the build copies beside the bundle. */
@@ -216,8 +220,11 @@ export function startControlServer(
 
     // Session recordings: the host joins the PiKVM's stream and writes it (under <data dir>/recordings), re-encodes it in the
     // background and has a low-priority worker process transcribe it.
-    const recordings = createRecordingService({ dataDir: settings.dir(), target: () => control.proxyTarget() });
+    // Uploads of finished recordings to the YouTube channel the person connects in Settings (recordings/youtube/).
+    const youtubeAccount = createYoutubeAccount({ dataDir: settings.dir(), ...(deps.publicOrigin ? { publicOrigin: deps.publicOrigin } : {}) });
+    const recordings = createRecordingService({ dataDir: settings.dir(), target: () => control.proxyTarget(), youtube: youtubeAccount });
     const recordingRoutes = createRecordingRoutes(recordings);
+    const youtubeRoutes = createYoutubeRoutes(youtubeAccount, recordings.youtube!);
     void recordings.start().catch((error: unknown) => console.error("[recordings] could not start:", error));
 
     // The picture for a poor link: one shared read of the Pi's MJPEG, re-encoded per device (src/server/adaptive). It reads the Pi like any
@@ -246,6 +253,7 @@ export function startControlServer(
         live,
         watch: watchRoutes,
         recordings: recordingRoutes,
+        youtube: youtubeRoutes,
         adaptive,
         ...(deps.webAuth ? { webAuth: deps.webAuth } : {}),
         api,
