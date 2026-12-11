@@ -150,6 +150,21 @@ Written before the code. Settings -> YouTube (`apps/web/src/settings/pages/youtu
 - K138. Disconnecting revokes the refresh token at Google (best effort: a revoke that fails is logged, the token is forgotten here anyway) and keeps the client ID and secret, so connecting again is one click.
 - K139. The host stopping abandons the upload in flight between requests; its session address is kept, so the next start resumes it.
 
+## Picture in picture
+
+The live screen in the system's own floating window (`kvm/picture-controller.ts`, the engine's `video/picture-in-picture.ts`), so it stays up after the person leaves the app. Written before the code.
+
+- K140. The browser says it can and cannot. iOS Home Screen apps report `document.pictureInPictureEnabled` as true and then refuse (`NotSupportedError`, or nothing at all; WebKit bug 303885, rdar 121964774, still open on iOS 26.6). WebKit's `webkitSupportsPresentationMode("picture-in-picture")` is the honest answer there, so where it exists it decides. The action is offered only where the browser says yes, so it appears by itself if Apple fixes the Home Screen container. A Home Screen app on iOS that says no gets the action disabled with the reason ("only in Safari"), not a missing entry nobody can explain.
+- K141. Only the WebRTC video can go into the window. The MJPEG picture is an `<img>`. With no session playing (the reduced picture, "Always reduced", a Pi without Janus, a session still starting, the Pi's own UI over the picture) the action is disabled and says it needs the live video.
+- K142. The request needs the tap. Browsers refuse picture in picture outside a user gesture, so the menu and the sheet run the action inside the click (they do), and nothing asks for it from a timer, an effect or a page leaving.
+- K143. A refused request says so once, in a notice, with the browser's reason; nothing else changes and the action stays offered.
+- K144. The state follows the browser, never the press. The window can close from its own button, from the system, from the element going, or from the browser on return; the `enterpictureinpicture`/`leavepictureinpicture` events and WebKit's `webkitpresentationmodechanged` are the only things that set "on".
+- K145. While the picture is in the window, the governor never holds WebRTC, whatever the evidence (as K126 does for the mic and camera). A hold would freeze the window on its last frame with nothing saying why. The verdict is dropped and logged, and the person is told once per screen.
+- K146. A session lost while the window is up. The window belongs to the `<video>` element, and the next session's tracks go into the same element, so the window comes back to life when the retry plays. While it is up the page counts as seen (engine R9), so the retry runs at the visible pace, not the hidden 30 s one. If a browser closes the window when the source goes, K144 turns the action back to "off".
+- K147. A window paused from its own controls. Leaving the window with the `<video>` paused would leave the page's picture stopped on a visible page (the engine only restarts a paused video when the page becomes visible). Leaving the window plays it again.
+- K148. The KVM screen going away (sign-out, the pane unmounted, the controller disposed) closes the window: a window left on a dead element would show a frozen picture.
+- K149. The window carries no input. It is the browser's; no pointer or key event in it reaches the page, so it never drives the target.
+
 ## The cached app shell and updates
 
 Written before the worker was changed. The installed app opens from the worker's cache and still learns about a new deploy. The page and the worker are always one build: a page keeps the build it loaded with until it moves to the next one itself.

@@ -21,6 +21,7 @@ const idle: PictureState = {
     hasFrame: true,
     width: 1920,
     height: 1080,
+    pip: { support: "no", on: false },
 };
 
 /** Only what the dock reads; the real controller needs a picture element and is covered by the end-to-end run. */

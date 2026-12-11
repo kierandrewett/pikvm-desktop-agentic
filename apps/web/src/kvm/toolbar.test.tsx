@@ -22,6 +22,7 @@ const idle: PictureState = {
     hasFrame: true,
     width: 1920,
     height: 1080,
+    pip: { support: "no", on: false },
 };
 const actions: ActionSections = { tools: [], power: [], view: [] };
 

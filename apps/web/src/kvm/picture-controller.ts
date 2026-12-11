@@ -18,7 +18,14 @@ import {
     createStore,
     createVideoDom,
     createVideoDriver,
+    enterPictureInPicture,
+    errorMessage,
+    exitPictureInPicture,
+    inPictureInPicture,
     measureNatural,
+    onPictureInPictureChange,
+    pipSupport,
+    type PipSupport,
     measurePane,
     observePaneSize,
     type PointerDriver,
@@ -116,6 +123,15 @@ export interface PictureState {
     /** Natural size of the picture, 0 before the first frame. */
     readonly width: number;
     readonly height: number;
+    /** The system's picture-in-picture window (K140 to K149). */
+    readonly pip: PipState;
+}
+
+export interface PipState {
+    /** What the browser says it can do with the stream's video (K140). */
+    readonly support: PipSupport;
+    /** The video is in the window now, as the browser reports it (K144). */
+    readonly on: boolean;
 }
 
 export interface PicturePrefs {
@@ -151,6 +167,8 @@ export interface PictureController {
     devicesChanged(): void;
     /** Show or hide the Pi's own UI over the picture: its stream is released while it is up. */
     setFullUi(on: boolean): void;
+    /** Put the live video in the system's picture-in-picture window, or take it out. Call it inside the tap (K142). */
+    togglePip(): void;
     /** Draw the speaker or mic level into `--vol` on this element, outside React. */
     bindMeter(kind: "audio" | "mic", el: HTMLElement | null): () => void;
     /** The pane's current size and the source's natural size, measured again. */
@@ -223,6 +241,7 @@ export function createPictureController(options: PictureOptions): PictureControl
         hasFrame: false,
         width: 0,
         height: 0,
+        pip: { support: pipSupport(video), on: inPictureInPicture(video) },
     });
     const patch = (next: Partial<PictureState>): void => {
         const current = store.getState();
@@ -234,6 +253,17 @@ export function createPictureController(options: PictureOptions): PictureControl
         }
     };
     const patchAudio = (next: Partial<AudioState>): void => patch({ audio: { ...store.getState().audio, ...next } });
+    const patchPip = (next: Partial<PipState>): void => {
+        const current = store.getState().pip;
+        if ((next.support ?? current.support) === current.support && (next.on ?? current.on) === current.on) return;
+        patch({ pip: { ...current, ...next } });
+    };
+    /* ---- the picture-in-picture window (K140 to K149) ---- */
+    const offPip = onPictureInPictureChange(video, (on) => {
+        patchPip({ on });
+        // A window paused from its own controls would leave the page's picture stopped on a visible page (K147).
+        if (!on && !document.hidden && video.srcObject && video.paused) void video.play().catch(() => {});
+    });
 
     let prefs = options.prefs;
     const frame = (cb: () => void): number => requestAnimationFrame(cb);
@@ -541,6 +571,8 @@ export function createPictureController(options: PictureOptions): PictureControl
                 startMeters();
             } else if (event.type === "swapped") {
                 remeasure();
+                // WebKit answers its probe once the video has a session behind it: read it again.
+                patchPip({ support: pipSupport(video) });
                 if (event.first) {
                     // Honour the audio preference now it is playing. Chrome unmutes at once;
                     // Safari pauses an un-gestured unmute, so it waits for the next tap.
@@ -597,6 +629,7 @@ export function createPictureController(options: PictureOptions): PictureControl
     if (quality === "full") driver.send({ type: "source", pref: "direct" });
     else if (quality === "reduced") driver.send({ type: "holdWebrtc", ms: Number.POSITIVE_INFINITY }); // no expiry: only a change of the choice ends it (W23)
     let callNoticeShown = false;
+    let pipNoticeShown = false;
     const applyVerdict = (verdict: { holdMs: number; reason: string } | null): void => {
         if (!verdict) return;
         // The mic and camera travel only on WebRTC: a hold would cut the person off from their meeting for the whole
@@ -607,6 +640,16 @@ export function createPictureController(options: PictureOptions): PictureControl
             if (!callNoticeShown) {
                 callNoticeShown = true;
                 session.notices.notify({ text: "Weak connection. Staying on the live picture because the microphone or camera is on." });
+            }
+            return;
+        }
+        // A hold would freeze the picture-in-picture window on its last frame with nothing saying why (K145).
+        if (store.getState().pip.on) {
+            console.info(`[governor] verdict (${verdict.reason}) ignored: picture in picture is on`);
+            governor.held(clock.now());
+            if (!pipNoticeShown) {
+                pipNoticeShown = true;
+                session.notices.notify({ text: "Weak connection. Staying on the live picture while it is in picture in picture." });
             }
             return;
         }
@@ -943,6 +986,16 @@ export function createPictureController(options: PictureOptions): PictureControl
             }
             driver.send({ type: "fullUi", on, keepSession: micOn || camOn });
         },
+        togglePip() {
+            if (inPictureInPicture(video)) {
+                exitPictureInPicture(video);
+                return;
+            }
+            // The request is made before the first await, so it is still inside the tap that asked (K142).
+            enterPictureInPicture(video).catch((e: unknown) => {
+                session.notices.notify({ text: `Picture in picture did not start: ${errorMessage(e)}`, error: true });
+            });
+        },
         bindMeter(kind, el) {
             if (!el) return () => {};
             meters[kind].add(el);
@@ -956,6 +1009,9 @@ export function createPictureController(options: PictureOptions): PictureControl
         releaseWebrtc: () => driver.send({ type: "releaseWebrtc" }),
         setSource: (pref) => driver.send({ type: "source", pref }),
         dispose() {
+            // A window left on a dead element would show a frozen picture (K148).
+            offPip();
+            exitPictureInPicture(video);
             mediaDevices?.removeEventListener?.("devicechange", onDeviceChange);
             permissionWatch?.removeEventListener("change", onDeviceChange);
             rungPoll.stop();

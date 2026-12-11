@@ -12,7 +12,7 @@
  * engine's JanusPort, and the controller reaches the audio controls through `JanusStream`.
  */
 
-import { WEBRTC_DISCONNECTED_MS } from "@pikvm/kvm-engine";
+import { pictureSeen, WEBRTC_DISCONNECTED_MS } from "@pikvm/kvm-engine";
 import type { JanusFailure, JanusHandlers, JanusPort, JanusSession } from "@pikvm/kvm-engine";
 import { cameraConstraints, cameraKey, sentFrom, type CameraChoice, type CameraSent } from "./camera";
 import { createRtcMonitor, type RtcMonitor, type RtcStats } from "./rtc-health";
@@ -356,7 +356,8 @@ export function createJanusStream(opts: JanusStreamOptions): JanusStream {
         monitor?.stop();
         monitor = createRtcMonitor({
             peer: () => handle?.webrtcStuff?.pc ?? null,
-            visible: () => !document.hidden,
+            // Seen: the page is visible, or the video is in the picture-in-picture window (R9).
+            visible: () => pictureSeen(video),
             onDead: () => {
                 if (live()) fail("stalled");
             },

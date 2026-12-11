@@ -69,6 +69,27 @@ export interface ActionInputs {
     readonly isFullscreen: boolean;
     /** The "tell me when the screen changes" switch; null where the page is suspended in the background (a phone). */
     readonly screenAlerts: { readonly on: boolean; readonly toggle: () => void } | null;
+    /** The system's picture-in-picture window; null where the browser has none (K140). */
+    readonly pip: PipAction | null;
+}
+
+export interface PipAction {
+    /** "home-screen": an iOS Home Screen app, where WebKit refuses it though Safari can (K140). */
+    readonly support: "yes" | "home-screen";
+    readonly on: boolean;
+    /** A WebRTC session is playing: only its video can go into the window (K141). */
+    readonly ready: boolean;
+    readonly toggle: () => void;
+}
+
+/** The entry's words say why it cannot be pressed, since the sheet shows no tooltip (K140, K141). */
+function pipEntry(pip: PipAction): Action {
+    if (pip.support === "home-screen") {
+        return { id: "pip", label: "Picture in picture: only in Safari, not the Home Screen app", run: () => {}, disabled: true };
+    }
+    if (pip.on) return { id: "pip", label: "Leave picture in picture", checked: true, run: pip.toggle };
+    if (!pip.ready) return { id: "pip", label: "Picture in picture: needs the live video", run: () => {}, disabled: true };
+    return { id: "pip", label: "Picture in picture", checked: false, run: pip.toggle };
 }
 
 export function useActions(inputs: ActionInputs): ActionSections {
@@ -78,7 +99,7 @@ export function useActions(inputs: ActionInputs): ActionSections {
     const atxEnabled = useTarget((s) => s.device.atx?.enabled === true);
     const atxBusy = useTarget((s) => s.device.atx?.busy === true);
     const [shooting, setShooting] = useState(false);
-    const { openDialog, toggleFullUi, fullUiOn, isFullscreen, screenAlerts } = inputs;
+    const { openDialog, toggleFullUi, fullUiOn, isFullscreen, screenAlerts, pip } = inputs;
     const alertsOn = screenAlerts?.on;
     const alertsToggle = screenAlerts?.toggle;
 
@@ -127,6 +148,7 @@ export function useActions(inputs: ActionInputs): ActionSections {
                 },
             });
         }
+        if (pip) view.push(pipEntry(pip));
         view.push({
             id: "theme",
             label: "Toggle theme",
@@ -144,5 +166,5 @@ export function useActions(inputs: ActionInputs): ActionSections {
             view.push({ id: "full-ui", label: fullUiOn ? "Back to console" : "Full PiKVM UI", run: toggleFullUi });
         }
         return { tools, power, view };
-    }, [session, openDialog, toggleFullUi, fullUiOn, isFullscreen, alertsOn, alertsToggle, msdEnabled, ocrEnabled, atxEnabled, atxBusy, shooting]);
+    }, [session, openDialog, toggleFullUi, fullUiOn, isFullscreen, alertsOn, alertsToggle, pip, msdEnabled, ocrEnabled, atxEnabled, atxBusy, shooting]);
 }

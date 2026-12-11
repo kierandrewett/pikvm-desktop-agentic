@@ -186,6 +186,15 @@ export function KvmScreen() {
             }
         };
     }, [controller, picture.mode, focus, session]);
+    const { support: pipSupport, on: pipOn } = picture.pip;
+    const pipReady = picture.webrtc && picture.hasFrame && !fullUiOn;
+    const pip = useMemo(
+        () =>
+            pipSupport === "no" || !controller
+                ? null
+                : { support: pipSupport, on: pipOn, ready: pipReady, toggle: () => controller.togglePip() },
+        [controller, pipSupport, pipOn, pipReady],
+    );
     const actions = useActions({
         openDialog,
         toggleFullUi,
@@ -202,6 +211,7 @@ export function KvmScreen() {
                   },
               }
             : null,
+        pip,
     });
 
     return (

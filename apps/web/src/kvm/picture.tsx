@@ -35,6 +35,7 @@ const BLANK: PictureState = {
     hasFrame: false,
     width: 0,
     height: 0,
+    pip: { support: "no", on: false },
 };
 const BLANK_STORE: ReadableStore<PictureState> = createStore(BLANK);
 
