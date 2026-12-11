@@ -24,8 +24,7 @@ import {
     inPictureInPicture,
     measureNatural,
     onPictureInPictureChange,
-    pipSupport,
-    type PipSupport,
+    pipAvailable,
     measurePane,
     observePaneSize,
     type PointerDriver,
@@ -123,13 +122,13 @@ export interface PictureState {
     /** Natural size of the picture, 0 before the first frame. */
     readonly width: number;
     readonly height: number;
-    /** The system's picture-in-picture window (K140 to K149). */
+    /** The system's picture-in-picture window (K140 to K153). */
     readonly pip: PipState;
 }
 
 export interface PipState {
-    /** What the browser says it can do with the stream's video (K140). */
-    readonly support: PipSupport;
+    /** The browser has an API for the window; only a press says whether it opens (K140). */
+    readonly available: boolean;
     /** The video is in the window now, as the browser reports it (K144). */
     readonly on: boolean;
 }
@@ -149,6 +148,8 @@ export interface PicturePrefs {
     readonly windowFocused: boolean;
     /** The window is in the background and the screen should be watched: its taskbar entry (desktop app) or tab (browser) is flagged when the picture changes. */
     readonly watching: boolean;
+    /** Leaving the app lets the browser open picture in picture by itself (K150). */
+    readonly pipAuto: boolean;
 }
 
 export interface PictureController {
@@ -241,7 +242,7 @@ export function createPictureController(options: PictureOptions): PictureControl
         hasFrame: false,
         width: 0,
         height: 0,
-        pip: { support: pipSupport(video), on: inPictureInPicture(video) },
+        pip: { available: pipAvailable(video), on: inPictureInPicture(video) },
     });
     const patch = (next: Partial<PictureState>): void => {
         const current = store.getState();
@@ -255,17 +256,46 @@ export function createPictureController(options: PictureOptions): PictureControl
     const patchAudio = (next: Partial<AudioState>): void => patch({ audio: { ...store.getState().audio, ...next } });
     const patchPip = (next: Partial<PipState>): void => {
         const current = store.getState().pip;
-        if ((next.support ?? current.support) === current.support && (next.on ?? current.on) === current.on) return;
+        if ((next.available ?? current.available) === current.available && (next.on ?? current.on) === current.on) return;
         patch({ pip: { ...current, ...next } });
     };
-    /* ---- the picture-in-picture window (K140 to K149) ---- */
+    /* ---- the picture-in-picture window (K140 to K153) ---- */
+    /** The window was opened by the browser as the app was left, not by the person: it closes on return (K151). */
+    let pipAutoOpened = false;
     const offPip = onPictureInPictureChange(video, (on) => {
         patchPip({ on });
+        if (!on) pipAutoOpened = false;
         // A window paused from its own controls would leave the page's picture stopped on a visible page (K147).
         if (!on && !document.hidden && video.srcObject && video.paused) void video.play().catch(() => {});
     });
 
     let prefs = options.prefs;
+
+    // The browser calls this, without a gesture, when the tab is hidden and its own conditions hold (K150, K152).
+    const onAutoPip = (): void => {
+        const live = store.getState().webrtc && video.readyState >= HTMLMediaElement.HAVE_METADATA;
+        if (!prefs.pipAuto || !live || inPictureInPicture(video)) return;
+        pipAutoOpened = true;
+        enterPictureInPicture(video, "auto").catch(() => {
+            // Nobody is looking: the refusal is kept for the About report only (K153).
+            pipAutoOpened = false;
+        });
+    };
+    /** Give the browser its two hooks, or take them back, as the setting says (K150, K152). */
+    const applyPipAuto = (): void => {
+        video.toggleAttribute("autopictureinpicture", prefs.pipAuto);
+        try {
+            // "enterpictureinpicture" is newer than the DOM typings; a browser without it throws, which is a no.
+            navigator.mediaSession?.setActionHandler("enterpictureinpicture" as MediaSessionAction, prefs.pipAuto ? onAutoPip : null);
+        } catch {
+            // no such action in this browser
+        }
+    };
+    applyPipAuto();
+    const onPipReturn = (): void => {
+        if (!document.hidden && pipAutoOpened && inPictureInPicture(video)) exitPictureInPicture(video);
+    };
+    document.addEventListener("visibilitychange", onPipReturn);
     const frame = (cb: () => void): number => requestAnimationFrame(cb);
 
     /* ---- the picture's source and size ---- */
@@ -571,8 +601,8 @@ export function createPictureController(options: PictureOptions): PictureControl
                 startMeters();
             } else if (event.type === "swapped") {
                 remeasure();
-                // WebKit answers its probe once the video has a session behind it: read it again.
-                patchPip({ support: pipSupport(video) });
+                // A session is behind the video now: say again whether the browser has an API for the window.
+                patchPip({ available: pipAvailable(video) });
                 if (event.first) {
                     // Honour the audio preference now it is playing. Chrome unmutes at once;
                     // Safari pauses an un-gestured unmute, so it waits for the next tap.
@@ -867,6 +897,7 @@ export function createPictureController(options: PictureOptions): PictureControl
             if (Object.keys(envPatch).length > 0) sendEnv(envPatch);
             // Sampling goes on while the document is hidden only when somebody is watching.
             if (prefs.watching !== before.watching) driver.send({ type: "need", collapsed: false, watching: prefs.watching });
+            if (prefs.pipAuto !== before.pipAuto) applyPipAuto();
             if (envPatch.touchMode !== undefined || envPatch.touchHid !== undefined) {
                 // The Pi's mouse output follows the choice at once, not at the next touch.
                 link.setMouseOutput(prefs.touchMode === "direct" || prefs.touchHid === "abs");
@@ -991,9 +1022,12 @@ export function createPictureController(options: PictureOptions): PictureControl
                 exitPictureInPicture(video);
                 return;
             }
+            pipAutoOpened = false;
             // The request is made before the first await, so it is still inside the tap that asked (K142).
-            enterPictureInPicture(video).catch((e: unknown) => {
-                session.notices.notify({ text: `Picture in picture did not start: ${errorMessage(e)}`, error: true });
+            enterPictureInPicture(video, "tap").catch((e: unknown) => {
+                const homeScreen = (navigator as Navigator & { standalone?: boolean }).standalone === true;
+                const hint = homeScreen ? " iOS blocks it in Home Screen apps; open the KVM in Safari for it." : "";
+                session.notices.notify({ text: `Picture in picture did not open: ${errorMessage(e).replace(/\.$/, "")}.${hint}`, error: true });
             });
         },
         bindMeter(kind, el) {
@@ -1011,6 +1045,13 @@ export function createPictureController(options: PictureOptions): PictureControl
         dispose() {
             // A window left on a dead element would show a frozen picture (K148).
             offPip();
+            document.removeEventListener("visibilitychange", onPipReturn);
+            video.removeAttribute("autopictureinpicture");
+            try {
+                navigator.mediaSession?.setActionHandler("enterpictureinpicture" as MediaSessionAction, null);
+            } catch {
+                // no such action in this browser
+            }
             exitPictureInPicture(video);
             mediaDevices?.removeEventListener?.("devicechange", onDeviceChange);
             permissionWatch?.removeEventListener("change", onDeviceChange);

@@ -23,6 +23,11 @@ export const readPictureQuality = (): PictureQuality => {
     return value === "reduced" || value === "full" ? value : "auto";
 };
 
+/** Whether leaving the app lets the browser open picture in picture by itself (K150): "on" unless turned off. */
+export const PIP_AUTO_KEY = "pikvm-pip-auto";
+
+export const readPipAuto = (): "on" | "off" => (readString(PIP_AUTO_KEY) === "off" ? "off" : "on");
+
 export type TouchMode = "trackpad" | "direct";
 export type TouchHid = "abs" | "rel";
 

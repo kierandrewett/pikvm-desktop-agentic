@@ -8,6 +8,7 @@
  * viewport. A screenshot or a pasted copy of this settles which of those a device is doing without a debugger.
  */
 
+import { pipReport } from "@pikvm/kvm-engine";
 import { isStandalone } from "./standalone";
 
 /** A zero-size fixed probe with the given CSS declarations, read with `read`, removed again. */
@@ -95,6 +96,8 @@ export function viewportReport(): string {
         ["#status-edge", `${box(edge)} | ${style(edge)}`],
         ["ancestors that would clip the shell", clippers(shell)],
         ["ancestors that would clip the nav", clippers(nav)],
+        // What the browser says about picture in picture and what the last attempt did (K140).
+        ...pipReport(document.querySelector<HTMLVideoElement>("video.kvm-video")),
     ];
     return rows.map(([name, value]) => `${name}: ${value}`).join("\n");
 }

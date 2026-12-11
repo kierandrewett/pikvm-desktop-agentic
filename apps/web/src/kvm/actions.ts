@@ -74,19 +74,14 @@ export interface ActionInputs {
 }
 
 export interface PipAction {
-    /** "home-screen": an iOS Home Screen app, where WebKit refuses it though Safari can (K140). */
-    readonly support: "yes" | "home-screen";
     readonly on: boolean;
     /** A WebRTC session is playing: only its video can go into the window (K141). */
     readonly ready: boolean;
     readonly toggle: () => void;
 }
 
-/** The entry's words say why it cannot be pressed, since the sheet shows no tooltip (K140, K141). */
+/** The entry's words say why it cannot be pressed, since the sheet shows no tooltip (K141). */
 function pipEntry(pip: PipAction): Action {
-    if (pip.support === "home-screen") {
-        return { id: "pip", label: "Picture in picture: only in Safari, not the Home Screen app", run: () => {}, disabled: true };
-    }
     if (pip.on) return { id: "pip", label: "Leave picture in picture", checked: true, run: pip.toggle };
     if (!pip.ready) return { id: "pip", label: "Picture in picture: needs the live video", run: () => {}, disabled: true };
     return { id: "pip", label: "Picture in picture", checked: false, run: pip.toggle };

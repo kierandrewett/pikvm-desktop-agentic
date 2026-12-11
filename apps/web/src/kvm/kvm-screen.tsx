@@ -13,7 +13,7 @@ import { useAgentActivity } from "../agent/activity";
 import { agentHoldsInput } from "@pikvm/contracts/api";
 import { useMediaQuery } from "../app/viewport";
 import { LoadError } from "../settings/pages/load-error";
-import { TOUCH_HID_KEY, TOUCH_MODE_KEY, readTouchHid, readTouchMode, useStoredValue } from "../settings/local-prefs";
+import { PIP_AUTO_KEY, TOUCH_HID_KEY, TOUCH_MODE_KEY, readPipAuto, readTouchHid, readTouchMode, useStoredValue } from "../settings/local-prefs";
 import { useActions } from "./actions";
 import { AgentBanner, AgentPointer } from "./agent-banner";
 import { askForAlertPermission } from "./attention";
@@ -54,6 +54,7 @@ export function KvmScreen() {
     const [touchMode, setTouchMode] = useStoredValue(TOUCH_MODE_KEY, readTouchMode);
     const [touchHid, setTouchHid] = useStoredValue(TOUCH_HID_KEY, readTouchHid);
     const [alerts, setAlerts] = useStoredValue(SCREEN_ALERTS_KEY, readScreenAlerts);
+    const [pipAuto] = useStoredValue(PIP_AUTO_KEY, readPipAuto);
     const [dragLock, setDragLock] = useState(false);
     const [keysOpen, setKeysOpen] = useState(false);
     const { open } = useStore(session.dialogs.store);
@@ -167,8 +168,9 @@ export function KvmScreen() {
             locked,
             windowFocused,
             watching: watchingForChange(alertsAvailable, alerts === "on", background),
+            pipAuto: pipAuto === "on",
         }),
-        [active, touchMode, touchHid, dragLock, modalOpen, locked, windowFocused, alerts, alertsAvailable, background],
+        [active, touchMode, touchHid, dragLock, modalOpen, locked, windowFocused, alerts, alertsAvailable, background, pipAuto],
     );
 
     const openDialog = useCallback((name: DialogName) => session.dialogs.open(name), [session]);
@@ -186,14 +188,11 @@ export function KvmScreen() {
             }
         };
     }, [controller, picture.mode, focus, session]);
-    const { support: pipSupport, on: pipOn } = picture.pip;
+    const { available: pipAvailable, on: pipOn } = picture.pip;
     const pipReady = picture.webrtc && picture.hasFrame && !fullUiOn;
     const pip = useMemo(
-        () =>
-            pipSupport === "no" || !controller
-                ? null
-                : { support: pipSupport, on: pipOn, ready: pipReady, toggle: () => controller.togglePip() },
-        [controller, pipSupport, pipOn, pipReady],
+        () => (pipAvailable && controller ? { on: pipOn, ready: pipReady, toggle: () => controller.togglePip() } : null),
+        [controller, pipAvailable, pipOn, pipReady],
     );
     const actions = useActions({
         openDialog,

@@ -1,7 +1,10 @@
-// K140 to K149 and engine R9 against the REAL PiKVM through the loopback host: the live video goes into the system's
+// K140 to K153 and engine R9 against the REAL PiKVM through the loopback host: the live video goes into the system's
 // picture-in-picture window from the More menu, and a page sent to the background with the window up keeps its WebRTC
 // session (no restart on return), where the same absence without the window restarts it (R6). The page is hidden by
 // bringing a second tab to the front. Nothing can leave the page as input (guard): only the Janus stream is watched.
+// The automatic route (K150, K151): the page's Media Session `enterpictureinpicture` handler is captured and called
+// while the page is hidden, standing in for Chrome's own call (Chrome's eligibility rules are not what is tested), and
+// the window it opened must close when the page is in front again.
 //   node apps/web/e2e/kvm-real-pip.mjs   (host on KVM_REAL_WEB, default http://127.0.0.1:8098)
 // Writes the result JSON and a screenshot of the menu to OUT (default ~/.cache/pikvm-e2e/real-pip/).
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -44,6 +47,13 @@ const GUARD = `(() => {
     window.RTCPeerConnection = function (...args) { const pc = new PC(...args); pcs.push(pc); return pc; };
     window.RTCPeerConnection.prototype = PC.prototype;
     Object.setPrototypeOf(window.RTCPeerConnection, PC);
+    if (navigator.mediaSession) {
+        const set = navigator.mediaSession.setActionHandler.bind(navigator.mediaSession);
+        navigator.mediaSession.setActionHandler = (action, handler) => {
+            if (action === "enterpictureinpicture") window.__pipHandler = handler;
+            return set(action, handler);
+        };
+    }
 })();`;
 
 const browser = await puppeteer.launch({
@@ -146,6 +156,21 @@ try {
     result.afterLeave = await probe();
     result.guard = await page.evaluate(() => ({ ws: window.__guard.wsBlocked.length, http: window.__guard.httpBlocked }));
 
+    // The automatic route: the hooks are in place, the handler opens the window while hidden, and it closes on return.
+    result.hooks = await page.evaluate(() => ({
+        attribute: document.querySelector(".kvm-video").hasAttribute("autopictureinpicture"),
+        handler: typeof window.__pipHandler === "function",
+    }));
+    await other.bringToFront();
+    await sleep(1000);
+    await page.evaluate(() => window.__pipHandler?.({ action: "enterpictureinpicture" }));
+    await sleep(1500);
+    result.autoHidden = await probe();
+    await page.bringToFront();
+    await sleep(1500);
+    result.autoBack = await probe();
+    log("automatic", JSON.stringify({ hooks: result.hooks, hidden: result.autoHidden, back: result.autoBack }));
+
     result.pass =
         result.baseline.during.hidden === true &&
         result.baseline.restarted === true &&
@@ -155,7 +180,12 @@ try {
         result.pip.during.pip === true &&
         result.pip.restarted === false &&
         result.pip.bytesGrew === true &&
-        result.afterLeave.pip === false;
+        result.afterLeave.pip === false &&
+        result.hooks.attribute === true &&
+        result.hooks.handler === true &&
+        result.autoHidden.hidden === true &&
+        result.autoHidden.pip === true &&
+        result.autoBack.pip === false;
 } catch (e) {
     result.error = String(e?.stack ?? e);
     result.pass = false;
