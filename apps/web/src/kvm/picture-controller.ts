@@ -264,6 +264,9 @@ export function createPictureController(options: PictureOptions): PictureControl
     let pipAutoOpened = false;
     const offPip = onPictureInPictureChange(video, (on) => {
         patchPip({ on });
+        // A window that opens while the page is hidden was opened by the browser (the attribute or the Media Session
+        // call): nobody can tap a hidden page. It closes on return like the handler's own (K151).
+        if (on && document.hidden && prefs.pipAuto) pipAutoOpened = true;
         if (!on) pipAutoOpened = false;
         // A window paused from its own controls would leave the page's picture stopped on a visible page (K147).
         if (!on && !document.hidden && video.srcObject && video.paused) void video.play().catch(() => {});
@@ -1025,8 +1028,10 @@ export function createPictureController(options: PictureOptions): PictureControl
             pipAutoOpened = false;
             // The request is made before the first await, so it is still inside the tap that asked (K142).
             enterPictureInPicture(video, "tap").catch((e: unknown) => {
+                // Only a refusal of the window itself points at the Home Screen container; "not started yet" does not.
+                const refused = e instanceof Error && (e.name === "NotSupportedError" || e.name === "NotOpenedError");
                 const homeScreen = (navigator as Navigator & { standalone?: boolean }).standalone === true;
-                const hint = homeScreen ? " iOS blocks it in Home Screen apps; open the KVM in Safari for it." : "";
+                const hint = refused && homeScreen ? " iOS has refused this in Home Screen apps; Safari allows it." : "";
                 session.notices.notify({ text: `Picture in picture did not open: ${errorMessage(e).replace(/\.$/, "")}.${hint}`, error: true });
             });
         },

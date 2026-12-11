@@ -97,7 +97,10 @@ function opened(video: HTMLVideoElement, ms: number): Promise<void> {
         });
         const timer = setTimeout(() => {
             off();
-            reject(new Error("The browser accepted the request but opened no window"));
+            // Named so a caller can tell this silent refusal from "the video has not started" (K143).
+            const error = new Error("The browser accepted the request but opened no window");
+            error.name = "NotOpenedError";
+            reject(error);
         }, ms);
     });
 }
