@@ -7,6 +7,7 @@
 
 import { BLANK_GRID_H, BLANK_GRID_W, lumaGrid } from "./blank";
 import type { VideoDriver } from "./driver";
+import { onPictureInPictureChange, pictureSeen } from "./picture-in-picture";
 import { sourceOnline, streamModeForInfo, streamPath } from "./stream-path";
 import type { SignalState, VideoRenderEffect } from "./types";
 
@@ -327,20 +328,36 @@ export function createVideoDom(opts: VideoDomOptions): VideoDom {
             });
             listen(img, "error", () => d.send({ type: "mjpegError" }));
             listen(video, "playing", () => d.send({ type: "videoPlaying" }));
+            // Hidden means nobody can see the picture: a page in the background whose video is in the system's
+            // picture-in-picture window is still seen (R9). Only a change is reported, since the window opening or
+            // closing and the page's own visibility can each flip it.
+            const hidden = (): boolean => !pictureSeen(video);
+            let lastHidden = hidden();
+            const reportVisibility = (): void => {
+                const now = hidden();
+                if (now === lastHidden) return;
+                lastHidden = now;
+                d.send({ type: "visibility", hidden: now });
+            };
             listen(document, "visibilitychange", () => {
-                d.send({ type: "visibility", hidden: document.hidden });
+                reportVisibility();
                 // Safari pauses a playing <video> in the background and does not start it again.
                 if (!document.hidden && video.srcObject && video.paused) void video.play().catch(() => {});
             });
+            off.push(onPictureInPictureChange(video, reportVisibility));
+            const resume = (reason: "resume" | "pageshow" | "focus"): void => {
+                lastHidden = hidden();
+                d.send({ type: "resume", reason, hidden: lastHidden });
+            };
             // A page that is frozen or put in the back/forward cache may never be told it is hidden; a
             // restored one may never be told it is visible. These are how it finds out it was gone.
             listen(document, "freeze", () => d.send({ type: "freeze" }));
             listen(window, "pagehide", () => d.send({ type: "freeze" }));
-            listen(document, "resume", () => d.send({ type: "resume", reason: "resume", hidden: document.hidden }));
+            listen(document, "resume", () => resume("resume"));
             listen(window, "pageshow", (e) => {
-                if ((e as PageTransitionEvent).persisted) d.send({ type: "resume", reason: "pageshow", hidden: document.hidden });
+                if ((e as PageTransitionEvent).persisted) resume("pageshow");
             });
-            listen(window, "focus", () => d.send({ type: "resume", reason: "focus", hidden: document.hidden }));
+            listen(window, "focus", () => resume("focus"));
             listen(window, "online", () => d.send({ type: "online" }));
             listen(window, "offline", () => d.send({ type: "offline" }));
             return () => {

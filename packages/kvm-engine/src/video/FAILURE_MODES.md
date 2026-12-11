@@ -96,6 +96,7 @@ A dropped MJPEG stream raises NO event in the page: the `<img>` neither errors n
 - R6. A WebRTC session is restarted after an absence over 3 s (`AWAY_RECONNECT_MS`) and when the network comes back: MJPEG takes the picture while the new one negotiates (never blank, W13), the old one is stopped, and the old session's late callbacks are ignored (W16). A retry that is waiting for its timer is brought forward by either. A page that is not WebRTC is never given a session.
 - R7. Whatever the target holds because of this page (keys, modifiers, mouse buttons) is released when the page leaves and again when it comes back from an absence, before the socket is replaced, so a release that would have died with the old socket is never needed.
 - R8. The input socket (`target/FAILURE_MODES.md`, 9 and 20 to 23) opens no attempt while the page is hidden and is kicked, once, on return.
+- R9. A picture in a picture-in-picture window is seen. While the stream's `<video>` is in the system window (the standard API or WebKit's presentation mode), the machine treats a hidden page as visible: no absence starts, a WebRTC retry runs at the visible pace (not W15's 30 s), and the silent-media check (K110) keeps sampling. So coming back to the page after watching the window is not an absence, and the machine does not restart the session the person was just watching. The page becomes hidden when the window closes while the page is hidden. If iOS freezes the page anyway, the timer gap (R2) still finds it.
 
 ## Status
 

@@ -180,7 +180,8 @@ export interface FreezeEvent extends Stamped {
 }
 /**
  * Something says the page is back: `pageshow` after a back/forward cache restore, the window gaining
- * focus, the Page Lifecycle `resume`. `hidden` is what `document.hidden` reads when it arrives.
+ * focus, the Page Lifecycle `resume`. `hidden` is whether nobody can see the picture when it arrives:
+ * the page is hidden and its video is not in the picture-in-picture window (R9).
  */
 export interface ResumeEvent extends Stamped {
     readonly type: "resume";
